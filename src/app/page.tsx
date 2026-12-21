@@ -1,7 +1,7 @@
 "use client";
 import { bureauChannel } from "@/inngest/channels";
 import { useRealtime } from "inngest/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const topics = ["status"] as const;
 
@@ -37,13 +37,14 @@ async function fetchWithTimeout(
 }
 
 export default function Home() {
-  const [status, setStatus] = useState("Idle — awaiting application");
+  const [status, setStatus] = useState("Idle - awaiting application");
   const [logs, setLogs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
 
   const [approvalStep, setApprovalStep] = useState<0 | 1 | 2>(0);
   const runCounter = useRef(0);
+  const runStartedAt = useRef<number>(0);
   const fallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { messages, connectionStatus } = useRealtime({
@@ -55,7 +56,16 @@ export default function Home() {
     },
   });
 
-  const realtimeStatus = messages.byTopic.status?.data?.message;
+  // Narrow the union by kind before accessing createdAt
+  const statusMessage = messages.byTopic.status;
+  const lastMessageAt =
+    statusMessage && statusMessage.kind === "data"
+      ? statusMessage.createdAt.getTime()
+      : undefined;
+  const realtimeStatus =
+    lastMessageAt && lastMessageAt >= runStartedAt.current
+      ? statusMessage?.data?.message
+      : undefined;
 
   function addLog(entry: string) {
     setLogs((prev) => [
@@ -77,6 +87,7 @@ export default function Home() {
     setBusy(true);
     setApprovalStep(0);
     runCounter.current += 1;
+    runStartedAt.current = Date.now();
     setStatus("Submitting application...");
     addLog("📋 Application submitted to the Bureau");
 
@@ -138,14 +149,12 @@ export default function Home() {
 
   async function reject() {
     if (actionBusy) return;
-
     if (isCompleted) {
       addLog(
         "🚫 Rejection is no longer accepted. The good morning has already been approved. Please do not call us.",
       );
       return;
     }
-
     setActionBusy(true);
     addLog("👎 Boss pressed REJECT");
     try {
@@ -177,87 +186,212 @@ export default function Home() {
     displayStatus?.includes("queued for batching") ||
     displayStatus?.includes("Good morning approved");
 
+  const isRejected =
+    displayStatus?.includes("REJECTED") ||
+    displayStatus?.includes("Rainy day") ||
+    displayStatus?.includes("timeout") ||
+    displayStatus?.includes("Unresolved Matters") ||
+    displayStatus?.includes("Rewrite Department") ||
+    displayStatus?.includes("Review Board");
+
+  const isRunInProgress =
+    displayStatus?.includes("Gate 1/") ||
+    displayStatus?.includes("Gate 2/") ||
+    displayStatus?.includes("Gate 3/") ||
+    displayStatus?.includes("Gate 4a/") ||
+    displayStatus?.includes("Gate 4b/") ||
+    displayStatus?.includes("Gate 5/") ||
+    displayStatus?.includes("Gate 12/") ||
+    displayStatus?.includes("Submitted") ||
+    displayStatus?.includes("Submitting");
+
+  const currentGateId = (() => {
+    const match = displayStatus?.match(/Gate (\d+[ab]?)\//);
+    return match ? match[1] : null;
+  })();
+
   const approveLabel = isWaitingForConfirmation
     ? "Boss Confirm"
     : "Boss Approve";
 
+  const applyDisabled = busy || !isConnected || isRunInProgress;
   const approveDisabled =
     busy || actionBusy || !isWaitingForBoss || approvalStep >= 2 || isCompleted;
-
   const rejectDisabled = busy || actionBusy || isCompleted;
 
   return (
-    <main className="min-h-screen bg-[#0a0a0a] text-[#e5e5e5] font-mono">
-      <div className="max-w-[820px] mx-auto px-6 py-12">
-        <header className="mb-8">
-          <h1 className="text-[28px] font-semibold tracking-tight m-0">
-            Good Morning Approval Bureau
-          </h1>
-          <p className="text-[#888] mt-2 text-sm">
-            One simple task. Twelve bureaucratic gates. Zero shortcuts.
-          </p>
+    <main className="min-h-screen bg-[#0a0a0a] text-[#e5e5e5] font-mono relative overflow-hidden">
+      {/* Subtle grid background */}
+      <div
+        className="absolute inset-0 pointer-events-none opacity-[0.03]"
+        style={{
+          backgroundImage:
+            "linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)",
+          backgroundSize: "40px 40px",
+        }}
+      />
+
+      <div className="relative max-w-[860px] mx-auto px-6 py-12">
+        <header className="mb-10">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-10 h-10 rounded-full border-2 border-[#fafafa] flex items-center justify-center text-[10px] font-bold">
+              GM
+            </div>
+            <div>
+              <h1 className="text-[32px] font-semibold tracking-tight m-0 leading-none">
+                Good Morning Approval Bureau
+              </h1>
+              <p className="text-[#888] mt-1.5 text-sm">
+                One simple task. Twelve bureaucratic gates. Zero shortcuts.
+              </p>
+            </div>
+          </div>
         </header>
 
-        <section className="border border-[#262626] rounded-lg p-5 mb-6 bg-[#111]">
-          <div className="flex gap-3 items-center mb-3">
+        {/* Current Gate Card */}
+        <section
+          className={`border rounded-lg p-6 mb-6 bg-[#111] transition-all duration-500 ${
+            isRejected
+              ? "border-[#dc2626]/40"
+              : isCompleted
+                ? "border-[#22c55e]/40"
+                : isWaitingForBoss
+                  ? "border-[#eab308]/40"
+                  : "border-[#262626]"
+          }`}
+        >
+          <div className="flex gap-3 items-center mb-4">
             <span
               className={`w-2 h-2 rounded-full inline-block ${
-                isConnected ? "bg-[#22c55e]" : "bg-[#eab308]"
+                isConnected ? "bg-[#22c55e]" : "bg-[#eab308] animate-pulse"
               }`}
             />
             <span className="text-xs text-[#888]">
               Realtime: {isConnected ? "open" : "reconnecting..."}
             </span>
+            {isConnected && (
+              <span className="text-[10px] text-[#444] ml-auto">
+                Application #1234
+              </span>
+            )}
           </div>
 
-          <p className="text-[13px] text-[#666] mb-2">Current gate</p>
-          <p className="text-base m-0 text-[#fafafa] min-h-6 leading-relaxed">
+          <p className="text-[13px] text-[#666] mb-2 uppercase tracking-wider">
+            Current gate
+          </p>
+          <p
+            className={`text-lg m-0 min-h-7 leading-relaxed ${
+              isRejected
+                ? "text-[#f87171]"
+                : isCompleted
+                  ? "text-[#22c55e]"
+                  : isWaitingForBoss
+                    ? "text-[#eab308]"
+                    : "text-[#fafafa]"
+            }`}
+          >
             {displayStatus}
           </p>
 
+          {/* Pending queue indicator */}
           {isWaitingForBoss && (
-            <div className="mt-4 p-3 bg-[#1a1a0a] border border-[#3a3a1a] rounded-md text-[13px] text-[#eab308] leading-relaxed">
-              ⏳ Application #1234 is currently in queue position 1. Estimated
-              wait: 5 minutes. The Boss is reviewing your application.
-              {isWaitingForConfirmation &&
-                " CONFIRMATION approval is required — click the same button again."}
+            <div className="mt-4 p-4 bg-[#1a1a0a] border border-[#3a3a1a] rounded-md text-[13px] text-[#eab308] leading-relaxed">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#eab308] opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#eab308]" />
+                </span>
+                <span className="font-semibold">
+                  Application #1234 is currently in queue position 1
+                </span>
+              </div>
+              <p className="m-0">
+                Estimated wait: 5 minutes. The Boss is reviewing your
+                application.
+                {isWaitingForConfirmation &&
+                  " CONFIRMATION approval is required — click the same button again."}
+              </p>
             </div>
           )}
 
+          {/* Completion banner */}
           {isCompleted && (
-            <div className="mt-4 p-3 bg-[#0a1a0a] border border-[#1a3a1a] rounded-md text-[13px] text-[#22c55e] leading-relaxed">
-              ✅ The good morning has been approved and queued for batching.
-              Rejection is no longer accepted. Please do not call us. We will
-              call you.
+            <div className="mt-4 p-4 bg-[#0a1a0a] border border-[#1a3a1a] rounded-md text-[13px] text-[#22c55e] leading-relaxed">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-base">✅</span>
+                <span className="font-semibold">Application Approved</span>
+              </div>
+              <p className="m-0">
+                The good morning has been approved and queued for batching.
+                Rejection is no longer accepted. Please do not call us. We will
+                call you.
+              </p>
+            </div>
+          )}
+
+          {/* Rejection banner */}
+          {isRejected && (
+            <div className="mt-4 p-4 bg-[#1a0a0a] border border-[#3a1a1a] rounded-md text-[13px] text-[#f87171] leading-relaxed">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-base">🚫</span>
+                <span className="font-semibold">Application Rejected</span>
+              </div>
+              <p className="m-0">
+                Your application has been placed in the pending queue. Estimated
+                processing time: 3-5 business days. Please do not call us. We
+                will call you.
+              </p>
             </div>
           )}
         </section>
 
-        <section className="border border-[#262626] rounded-lg p-4 mb-6 bg-[#0f0f0f]">
-          <p className="text-xs text-[#666] mb-3">
-            Bureau Directory — the 12 Gates
-          </p>
-          {GATES.map((gate) => (
-            <div
-              key={gate.id}
-              className="flex justify-between py-1.5 border-b border-[#1a1a1a] text-[13px]"
-            >
-              <span className="text-[#e5e5e5]">
-                Gate {gate.id}: {gate.name}
+        {/* Bureau Directory */}
+        <section className="border border-[#262626] rounded-lg p-5 mb-6 bg-[#0f0f0f]">
+          <div className="flex items-center justify-between mb-4">
+            <p className="text-xs text-[#666] uppercase tracking-wider m-0">
+              Bureau Directory — the 12 Gates
+            </p>
+            {currentGateId && (
+              <span className="text-[10px] text-[#eab308] border border-[#eab308]/30 rounded px-2 py-0.5">
+                Currently at Gate {currentGateId}
               </span>
-              <span className="text-[#555] text-[11px]">{gate.note}</span>
-            </div>
-          ))}
+            )}
+          </div>
+          {GATES.map((gate) => {
+            const isActive = currentGateId === gate.id;
+            return (
+              <div
+                key={gate.id}
+                className={`flex justify-between items-center py-2 border-b border-[#1a1a1a] text-[13px] transition-colors duration-300 ${
+                  isActive ? "bg-[#1a1a0a] -mx-2 px-2 rounded" : ""
+                }`}
+              >
+                <span
+                  className={isActive ? "text-[#eab308]" : "text-[#e5e5e5]"}
+                >
+                  Gate {gate.id}: {gate.name}
+                </span>
+                <span
+                  className={`text-[11px] ${
+                    isActive ? "text-[#eab308]" : "text-[#555]"
+                  }`}
+                >
+                  {gate.note}
+                </span>
+              </div>
+            );
+          })}
         </section>
 
+        {/* Action buttons */}
         <section className="flex gap-3 flex-wrap mb-6">
           <button
             onClick={apply}
-            disabled={busy || !isConnected}
-            className={`px-6 py-3 text-[15px] font-semibold rounded-md border-none font-mono ${
-              busy || !isConnected
+            disabled={applyDisabled}
+            className={`px-6 py-3 text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
+              applyDisabled
                 ? "bg-[#333] text-[#888] cursor-not-allowed"
-                : "bg-[#fafafa] text-[#0a0a0a] cursor-pointer"
+                : "bg-[#fafafa] text-[#0a0a0a] cursor-pointer hover:bg-white active:scale-95"
             }`}
           >
             {busy ? "Submitting..." : "Apply for Good Morning"}
@@ -266,10 +400,10 @@ export default function Home() {
           <button
             onClick={approve}
             disabled={approveDisabled}
-            className={`px-6 py-3 text-[15px] font-semibold rounded-md border-none font-mono ${
+            className={`px-6 py-3 text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
               approveDisabled
                 ? "bg-[#333] text-[#888] cursor-not-allowed"
-                : "bg-[#16a34a] text-[#fafafa] cursor-pointer"
+                : "bg-[#16a34a] text-[#fafafa] cursor-pointer hover:bg-[#15803d] active:scale-95"
             }`}
           >
             {actionBusy ? "Sending..." : approveLabel}
@@ -278,37 +412,45 @@ export default function Home() {
           <button
             onClick={reject}
             disabled={rejectDisabled}
-            className={`px-6 py-3 text-[15px] font-semibold rounded-md border-none font-mono ${
+            className={`px-6 py-3 text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
               rejectDisabled
                 ? "bg-[#333] text-[#888] cursor-not-allowed"
-                : "bg-[#dc2626] text-[#fafafa] cursor-pointer"
+                : "bg-[#dc2626] text-[#fafafa] cursor-pointer hover:bg-[#b91c1c] active:scale-95"
             }`}
           >
             {actionBusy ? "Sending..." : "Boss Reject"}
           </button>
         </section>
 
-        <section className="border border-[#262626] rounded-lg p-4 bg-[#0f0f0f] min-h-[120px]">
-          <p className="text-xs text-[#666] mb-2.5">Bureau activity log</p>
+        {/* Activity log */}
+        <section className="border border-[#262626] rounded-lg p-5 bg-[#0f0f0f] min-h-[140px]">
+          <p className="text-xs text-[#666] uppercase tracking-wider mb-3">
+            Bureau activity log
+          </p>
           {logs.length === 0 ? (
             <p className="text-[13px] text-[#444] m-0">
               No activity yet. Click "Apply for Good Morning" to begin.
             </p>
           ) : (
-            logs.map((log, i) => (
-              <p
-                key={i}
-                className="text-[13px] text-[#a3a3a3] my-1 leading-relaxed"
-              >
-                {log}
-              </p>
-            ))
+            <div className="space-y-1">
+              {logs.map((log, i) => (
+                <p
+                  key={i}
+                  className="text-[13px] text-[#a3a3a3] my-1 leading-relaxed"
+                >
+                  {log}
+                </p>
+              ))}
+            </div>
           )}
         </section>
 
-        <footer className="mt-8 text-[11px] text-[#444]">
-          Built with Inngest v4 · 12 primitives · 1 gloriously overengineered
-          good morning
+        <footer className="mt-10 text-[11px] text-[#444] flex justify-between items-center">
+          <span>
+            Built with Inngest v4 · 12 primitives · 1 gloriously overengineered
+            good morning
+          </span>
+          <span className="text-[#333]">Bureau Charter · Est. 2026</span>
         </footer>
       </div>
     </main>
