@@ -24,38 +24,39 @@ This project is a **Rube Goldberg-style workflow** built with Inngest v4 for the
 
 ## The 12 Primitive Mapping
 
-| # | Primitive | Bureau Gate | Implementation |
-|---|---|---|---|
-| 1 | Durable steps | Gate 1: Checkpoint | `step.run("checkpoint-receive")` |
-| 2 | Fail fast | Gate 2: Weather rejection | `NonRetriableError` on rainy day |
-| 3 | Invoke | Gate 3: Quote Bureau | `step.invoke(quoteBureau)` |
-| 4 | Wait for event | Gate 4a: Initial approval | `step.waitForEvent("bureau/boss.approved")` |
-| 5 | Sleep and cancel | Gate 4b: Confirmation timeout | `step.sleep` + `cancelOn("bureau/boss.rejected")` |
-| 6 | Concurrency keys | One application per user per day | `concurrency: [{ key: "event.data.userId", limit: 1 }]` |
-| 7 | Throttling | Weather department rate limit | `throttle: { limit: 3, period: "1m", burst: 1 }` |
-| 8 | Debounce | Merge impatient clicks | `debounce: { key: "event.data.userId", period: "10s" }` |
-| 9 | Fan-out | Gate 5: Three departments in parallel | `Promise.all([step.fetch(...), step.fetch(...), step.fetch(...)])` |
-| 10 | Priority | Early morning applications jump the queue | `priority: { run: "event.data.submittedHour < 8 ? 120 : 0" }` |
-| 11 | Batching | Batch Department processes groups of 3 | `batchEvents: { maxSize: 3, timeout: "10s" }` in `batchSender` |
-| 12 | Agent Evals | AI enthusiasm evaluation | `step.score("score-enthusiasm", { value })` |
+| #   | Primitive        | Bureau Gate                               | Implementation                                                     |
+| --- | ---------------- | ----------------------------------------- | ------------------------------------------------------------------ |
+| 1   | Durable steps    | Gate 1: Checkpoint                        | `step.run("checkpoint-receive")`                                   |
+| 2   | Fail fast        | Gate 2: Weather rejection                 | `NonRetriableError` on rainy day                                   |
+| 3   | Invoke           | Gate 3: Quote Bureau                      | `step.invoke(quoteBureau)`                                         |
+| 4   | Wait for event   | Gate 4a: Initial approval                 | `step.waitForEvent("bureau/boss.approved")`                        |
+| 5   | Sleep and cancel | Gate 4b: Confirmation timeout             | `step.sleep` + `cancelOn("bureau/boss.rejected")`                  |
+| 6   | Concurrency keys | One application per user per day          | `concurrency: [{ key: "event.data.userId", limit: 1 }]`            |
+| 7   | Throttling       | Weather department rate limit             | `throttle: { limit: 3, period: "1m", burst: 1 }`                   |
+| 8   | Debounce         | Merge impatient clicks                    | `debounce: { key: "event.data.userId", period: "10s" }`            |
+| 9   | Fan-out          | Gate 5: Three departments in parallel     | `Promise.all([step.fetch(...), step.fetch(...), step.fetch(...)])` |
+| 10  | Priority         | Early morning applications jump the queue | `priority: { run: "event.data.submittedHour < 8 ? 120 : 0" }`      |
+| 11  | Batching         | Batch Department processes groups of 3    | `batchEvents: { maxSize: 3, timeout: "10s" }` in `batchSender`     |
+| 12  | Agent Evals      | AI enthusiasm evaluation                  | `step.score("score-enthusiasm", { value })`                        |
 
 ## The Absurd Flowchart
 
 ```mermaid
 flowchart TD
-    A[Apply for Good Morning] --> B[Gate 1: Durable Checkpoint]
-    B --> C[Gate 2: Weather Department]
-    C -->|Rain| X[REJECTED: Weather Dept does not provide reasons]
-    C -->|Clear| D[Gate 3: Quote Bureau]
-    D --> E[Gate 4a: Boss Initial Approval]
-    E -->|Timeout 5m| X2[REJECTED: Archived]
-    E -->|Approved| F[Gate 4b: Boss Confirmation Approval]
-    F -->|Timeout 2m| G[Bounce back to Gate 4a]
+    A["Apply for Good Morning"] --> B["Gate 1: Durable Checkpoint"]
+    B --> C["Gate 2: Weather Department"]
+    C -->|Rain| X["REJECTED: Weather Dept does not provide reasons"]
+    C -->|Clear| D["Gate 3: Quote Bureau"]
+    D --> E["Gate 4a: Boss Initial Approval"]
+    E -->|Timeout 5m| X2["REJECTED: Archived"]
+    E -->|Approved| F["Gate 4b: Boss Confirmation Approval"]
+    F -->|Timeout 2m| G["Bounce back to Gate 4a"]
     G -->|Attempt < 3| E
-    G -->|Attempt = 3| X3[REJECTED: Department of Unresolved Matters]
-    F -->|Confirmed| H[Gate 5: Fan-out to 3 Departments]
-    H -->|Any fail| X4[REJECTED: Inter-Departmental Review Board]
-    H -->|All pass| I[Gate 12: AI Enthusiasm Eval]
-    I -->|Score < 8| X5[REJECTED: Rewrite Department]
-    I -->|Score >= 8| J[Batch Department: groups of 3]
-    J --> K[Good Morning Sent]
+    G -->|Attempt = 3| X3["REJECTED: Department of Unresolved Matters"]
+    F -->|Confirmed| H["Gate 5: Fan-out to 3 Departments"]
+    H -->|Any fail| X4["REJECTED: Inter-Departmental Review Board"]
+    H -->|All pass| I["Gate 12: AI Enthusiasm Eval"]
+    I -->|Score < 8| X5["REJECTED: Rewrite Department"]
+    I -->|Score >= 8| J["Batch Department: groups of 3"]
+    J --> K["Good Morning Sent"]
+```
