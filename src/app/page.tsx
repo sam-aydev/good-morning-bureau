@@ -37,10 +37,11 @@ async function fetchWithTimeout(
 }
 
 export default function Home() {
-  const [status, setStatus] = useState("Idle - awaiting application");
+  const [status, setStatus] = useState("Idle — awaiting application");
   const [logs, setLogs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [hasConnected, setHasConnected] = useState(false);
 
   const [approvalStep, setApprovalStep] = useState<0 | 1 | 2>(0);
   const runCounter = useRef(0);
@@ -56,7 +57,11 @@ export default function Home() {
     },
   });
 
-  // Narrow the union by kind before accessing createdAt
+  // Mark as connected once the WebSocket is open for the first time
+  useEffect(() => {
+    if (connectionStatus === "open") setHasConnected(true);
+  }, [connectionStatus]);
+
   const statusMessage = messages.byTopic.status;
   const lastMessageAt =
     statusMessage && statusMessage.kind === "data"
@@ -149,12 +154,14 @@ export default function Home() {
 
   async function reject() {
     if (actionBusy) return;
+
     if (isCompleted) {
       addLog(
         "🚫 Rejection is no longer accepted. The good morning has already been approved. Please do not call us.",
       );
       return;
     }
+
     setActionBusy(true);
     addLog("👎 Boss pressed REJECT");
     try {
@@ -167,6 +174,44 @@ export default function Home() {
     }
   }
 
+  // ============================================================
+  // LOADING GATE — only on initial connection
+  // ============================================================
+  if (!hasConnected) {
+    return (
+      <main className="min-h-screen bg-[#0a0a0a] text-[#e5e5e5] font-mono flex items-center justify-center px-4">
+        <div className="text-center max-w-sm">
+          <div className="w-12 h-12 rounded-full border-2 border-[#fafafa] flex items-center justify-center text-[11px] font-bold mx-auto mb-5 sm:mb-6">
+            GM
+          </div>
+          <h1 className="text-lg sm:text-xl font-semibold tracking-tight m-0 mb-2">
+            Good Morning Approval Bureau
+          </h1>
+          <p className="text-[#888] text-sm m-0 mb-6">
+            Initializing secure channel to the Bureau...
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#eab308] opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#eab308]" />
+            </span>
+            <span className="text-xs text-[#555]">
+              Realtime: {connectionStatus}
+            </span>
+          </div>
+          <p className="text-[10px] text-[#333] mt-8 leading-relaxed">
+            Your application cannot be processed until the Bureau's secure
+            channel is established. Please wait. Please do not call us. We will
+            call you.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  // ============================================================
+  // FULL BUREAU UI
+  // ============================================================
   const displayStatus = realtimeStatus || status;
   const isConnected = connectionStatus === "open";
 
@@ -231,17 +276,17 @@ export default function Home() {
         }}
       />
 
-      <div className="relative max-w-[860px] mx-auto px-6 py-12">
-        <header className="mb-10">
+      <div className="relative max-w-[860px] mx-auto px-4 sm:px-6 py-6 sm:py-12">
+        <header className="mb-6 sm:mb-10">
           <div className="flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-full border-2 border-[#fafafa] flex items-center justify-center text-[10px] font-bold">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 border-[#fafafa] flex items-center justify-center text-[9px] sm:text-[10px] font-bold shrink-0">
               GM
             </div>
-            <div>
-              <h1 className="text-[32px] font-semibold tracking-tight m-0 leading-none">
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl md:text-[32px] font-semibold tracking-tight m-0 leading-tight">
                 Good Morning Approval Bureau
               </h1>
-              <p className="text-[#888] mt-1.5 text-sm">
+              <p className="text-[#888] mt-1 sm:mt-1.5 text-xs sm:text-sm">
                 One simple task. Twelve bureaucratic gates. Zero shortcuts.
               </p>
             </div>
@@ -250,7 +295,7 @@ export default function Home() {
 
         {/* Current Gate Card */}
         <section
-          className={`border rounded-lg p-6 mb-6 bg-[#111] transition-all duration-500 ${
+          className={`border rounded-lg p-4 sm:p-6 mb-4 sm:mb-6 bg-[#111] transition-all duration-500 ${
             isRejected
               ? "border-[#dc2626]/40"
               : isCompleted
@@ -260,13 +305,13 @@ export default function Home() {
                   : "border-[#262626]"
           }`}
         >
-          <div className="flex gap-3 items-center mb-4">
+          <div className="flex gap-2 sm:gap-3 items-center mb-3 sm:mb-4 flex-wrap">
             <span
-              className={`w-2 h-2 rounded-full inline-block ${
+              className={`w-2 h-2 rounded-full inline-block shrink-0 ${
                 isConnected ? "bg-[#22c55e]" : "bg-[#eab308] animate-pulse"
               }`}
             />
-            <span className="text-xs text-[#888]">
+            <span className="text-[11px] sm:text-xs text-[#888]">
               Realtime: {isConnected ? "open" : "reconnecting..."}
             </span>
             {isConnected && (
@@ -276,11 +321,11 @@ export default function Home() {
             )}
           </div>
 
-          <p className="text-[13px] text-[#666] mb-2 uppercase tracking-wider">
+          <p className="text-[11px] sm:text-[13px] text-[#666] mb-2 uppercase tracking-wider">
             Current gate
           </p>
           <p
-            className={`text-lg m-0 min-h-7 leading-relaxed ${
+            className={`text-sm sm:text-base md:text-lg m-0 min-h-6 sm:min-h-7 leading-relaxed break-words ${
               isRejected
                 ? "text-[#f87171]"
                 : isCompleted
@@ -293,11 +338,10 @@ export default function Home() {
             {displayStatus}
           </p>
 
-          {/* Pending queue indicator */}
           {isWaitingForBoss && (
-            <div className="mt-4 p-4 bg-[#1a1a0a] border border-[#3a3a1a] rounded-md text-[13px] text-[#eab308] leading-relaxed">
+            <div className="mt-3 sm:mt-4 p-3 sm:p-4 bg-[#1a1a0a] border border-[#3a3a1a] rounded-md text-[12px] sm:text-[13px] text-[#eab308] leading-relaxed">
               <div className="flex items-center gap-2 mb-2">
-                <span className="relative flex h-2 w-2">
+                <span className="relative flex h-2 w-2 shrink-0">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#eab308] opacity-75" />
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-[#eab308]" />
                 </span>
@@ -314,9 +358,8 @@ export default function Home() {
             </div>
           )}
 
-          {/* Completion banner */}
           {isCompleted && (
-            <div className="mt-4 p-4 bg-[#0a1a0a] border border-[#1a3a1a] rounded-md text-[13px] text-[#22c55e] leading-relaxed">
+            <div className="mt-3 sm:mt-4 p-3 sm:p-4 bg-[#0a1a0a] border border-[#1a3a1a] rounded-md text-[12px] sm:text-[13px] text-[#22c55e] leading-relaxed">
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-base">✅</span>
                 <span className="font-semibold">Application Approved</span>
@@ -329,26 +372,25 @@ export default function Home() {
             </div>
           )}
 
-          {/* Rejection banner */}
           {isRejected && (
-            <div className="mt-4 p-4 bg-[#1a0a0a] border border-[#3a1a1a] rounded-md text-[13px] text-[#f87171] leading-relaxed">
+            <div className="mt-3 sm:mt-4 p-3 sm:p-4 bg-[#1a0a0a] border border-[#3a1a1a] rounded-md text-[12px] sm:text-[13px] text-[#f87171] leading-relaxed">
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-base">🚫</span>
                 <span className="font-semibold">Application Rejected</span>
               </div>
               <p className="m-0">
-                Your application has been placed in the pending queue. Estimated
-                processing time: 3-5 business days. Please do not call us. We
-                will call you.
+                Your application has been placed in the pending queue.
+                Estimated processing time: 3-5 business days. Please do not call
+                us. We will call you.
               </p>
             </div>
           )}
         </section>
 
         {/* Bureau Directory */}
-        <section className="border border-[#262626] rounded-lg p-5 mb-6 bg-[#0f0f0f]">
-          <div className="flex items-center justify-between mb-4">
-            <p className="text-xs text-[#666] uppercase tracking-wider m-0">
+        <section className="border border-[#262626] rounded-lg p-4 sm:p-5 mb-4 sm:mb-6 bg-[#0f0f0f]">
+          <div className="flex items-center justify-between mb-3 sm:mb-4 flex-wrap gap-2">
+            <p className="text-[11px] sm:text-xs text-[#666] uppercase tracking-wider m-0">
               Bureau Directory — the 12 Gates
             </p>
             {currentGateId && (
@@ -362,17 +404,21 @@ export default function Home() {
             return (
               <div
                 key={gate.id}
-                className={`flex justify-between items-center py-2 border-b border-[#1a1a1a] text-[13px] transition-colors duration-300 ${
+                className={`flex flex-col sm:flex-row sm:justify-between sm:items-center py-2 border-b border-[#1a1a1a] text-[12px] sm:text-[13px] transition-colors duration-300 ${
                   isActive ? "bg-[#1a1a0a] -mx-2 px-2 rounded" : ""
                 }`}
               >
                 <span
-                  className={isActive ? "text-[#eab308]" : "text-[#e5e5e5]"}
+                  className={
+                    isActive
+                      ? "text-[#eab308] font-medium"
+                      : "text-[#e5e5e5]"
+                  }
                 >
                   Gate {gate.id}: {gate.name}
                 </span>
                 <span
-                  className={`text-[11px] ${
+                  className={`text-[10px] sm:text-[11px] sm:text-right mt-0.5 sm:mt-0 ${
                     isActive ? "text-[#eab308]" : "text-[#555]"
                   }`}
                 >
@@ -384,11 +430,11 @@ export default function Home() {
         </section>
 
         {/* Action buttons */}
-        <section className="flex gap-3 flex-wrap mb-6">
+        <section className="flex flex-col sm:flex-row gap-2 sm:gap-3 mb-4 sm:mb-6">
           <button
             onClick={apply}
             disabled={applyDisabled}
-            className={`px-6 py-3 text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
+            className={`w-full sm:w-auto px-4 sm:px-6 py-3 text-sm sm:text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
               applyDisabled
                 ? "bg-[#333] text-[#888] cursor-not-allowed"
                 : "bg-[#fafafa] text-[#0a0a0a] cursor-pointer hover:bg-white active:scale-95"
@@ -400,7 +446,7 @@ export default function Home() {
           <button
             onClick={approve}
             disabled={approveDisabled}
-            className={`px-6 py-3 text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
+            className={`w-full sm:w-auto px-4 sm:px-6 py-3 text-sm sm:text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
               approveDisabled
                 ? "bg-[#333] text-[#888] cursor-not-allowed"
                 : "bg-[#16a34a] text-[#fafafa] cursor-pointer hover:bg-[#15803d] active:scale-95"
@@ -412,7 +458,7 @@ export default function Home() {
           <button
             onClick={reject}
             disabled={rejectDisabled}
-            className={`px-6 py-3 text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
+            className={`w-full sm:w-auto px-4 sm:px-6 py-3 text-sm sm:text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
               rejectDisabled
                 ? "bg-[#333] text-[#888] cursor-not-allowed"
                 : "bg-[#dc2626] text-[#fafafa] cursor-pointer hover:bg-[#b91c1c] active:scale-95"
@@ -423,12 +469,12 @@ export default function Home() {
         </section>
 
         {/* Activity log */}
-        <section className="border border-[#262626] rounded-lg p-5 bg-[#0f0f0f] min-h-[140px]">
-          <p className="text-xs text-[#666] uppercase tracking-wider mb-3">
+        <section className="border border-[#262626] rounded-lg p-4 sm:p-5 bg-[#0f0f0f] min-h-[120px] sm:min-h-[140px]">
+          <p className="text-[11px] sm:text-xs text-[#666] uppercase tracking-wider mb-2 sm:mb-3">
             Bureau activity log
           </p>
           {logs.length === 0 ? (
-            <p className="text-[13px] text-[#444] m-0">
+            <p className="text-[12px] sm:text-[13px] text-[#444] m-0">
               No activity yet. Click "Apply for Good Morning" to begin.
             </p>
           ) : (
@@ -436,7 +482,7 @@ export default function Home() {
               {logs.map((log, i) => (
                 <p
                   key={i}
-                  className="text-[13px] text-[#a3a3a3] my-1 leading-relaxed"
+                  className="text-[12px] sm:text-[13px] text-[#a3a3a3] my-1 leading-relaxed break-words"
                 >
                   {log}
                 </p>
@@ -445,7 +491,7 @@ export default function Home() {
           )}
         </section>
 
-        <footer className="mt-10 text-[11px] text-[#444] flex justify-between items-center">
+        <footer className="mt-6 sm:mt-10 text-[10px] sm:text-[11px] text-[#444] flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
           <span>
             Built with Inngest v4 · 12 primitives · 1 gloriously overengineered
             good morning
