@@ -51,13 +51,19 @@ export const goodMorningBureau = inngest.createFunction(
 
     const weatherCheck = await step.run("weather-department", async () => {
       const isRaining = Math.random() < 0.3;
-      if (isRaining) {
-        throw new NonRetriableError(
-          "Rainy day: Good mornings are not deserved today. The Weather Department does not provide reasons. Please try again on a sunny day.",
-        );
-      }
-      return { condition: "clear", approved: true };
+      return { isRaining };
     });
+
+    if (weatherCheck.isRaining) {
+      await step.realtime.publish("status-2-rain", bureauChannel.status, {
+        message:
+          "Gate 2/12: REJECTED. Rainy day: Good mornings are not deserved today. The Weather Department does not provide reasons. Please try again on a sunny day.",
+      });
+      await step.sleep("rain-rejection-delay", "3s");
+      throw new NonRetriableError(
+        "Rainy day: Good mornings are not deserved today. The Weather Department does not provide reasons. Please try again on a sunny day.",
+      );
+    }
 
     await step.realtime.publish("status-2b", bureauChannel.status, {
       message:

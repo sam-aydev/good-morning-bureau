@@ -42,9 +42,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
 
-  // Guard against rapid double-clicks at Gate 4a/4b
   const [approvalStep, setApprovalStep] = useState<0 | 1 | 2>(0);
-  // Track the run id so stale Realtime messages from a previous run are ignored
   const runCounter = useRef(0);
   const fallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -92,7 +90,6 @@ export default function Home() {
         setStatus("Submitted — entering approval pipeline");
         addLog("✅ Application received. Pipeline started.");
 
-        // Only fall back to Gate 4a if no Realtime status has arrived
         const runAtSchedule = runCounter.current;
         fallbackTimer.current = setTimeout(() => {
           if (runCounter.current !== runAtSchedule) return;
@@ -121,7 +118,6 @@ export default function Home() {
 
   async function approve() {
     if (actionBusy) return;
-    // Hard guard: only allow 2 approvals per run
     if (approvalStep >= 2) return;
     setActionBusy(true);
     setApprovalStep((s) => (s === 0 ? 1 : 2));
@@ -142,6 +138,14 @@ export default function Home() {
 
   async function reject() {
     if (actionBusy) return;
+
+    if (isCompleted) {
+      addLog(
+        "🚫 Rejection is no longer accepted. The good morning has already been approved. Please do not call us.",
+      );
+      return;
+    }
+
     setActionBusy(true);
     addLog("👎 Boss pressed REJECT");
     try {
@@ -154,7 +158,6 @@ export default function Home() {
     }
   }
 
-  // If Realtime is down, fall back to local status so the UI stays usable
   const displayStatus = realtimeStatus || status;
   const isConnected = connectionStatus === "open";
 
@@ -169,15 +172,19 @@ export default function Home() {
 
   const isWaitingForBoss = isWaitingForInitial || isWaitingForConfirmation;
 
+  const isCompleted =
+    displayStatus?.includes("All gates passed") ||
+    displayStatus?.includes("queued for batching") ||
+    displayStatus?.includes("Good morning approved");
+
   const approveLabel = isWaitingForConfirmation
     ? "Boss Confirm"
     : "Boss Approve";
 
-  // Approval is HTTP-based; it works even if Realtime is down
   const approveDisabled =
-    busy || actionBusy || !isWaitingForBoss || approvalStep >= 2;
+    busy || actionBusy || !isWaitingForBoss || approvalStep >= 2 || isCompleted;
 
-  const rejectDisabled = busy || actionBusy || !isConnected;
+  const rejectDisabled = busy || actionBusy || isCompleted;
 
   return (
     <main className="min-h-screen bg-[#0a0a0a] text-[#e5e5e5] font-mono">
@@ -214,6 +221,14 @@ export default function Home() {
               wait: 5 minutes. The Boss is reviewing your application.
               {isWaitingForConfirmation &&
                 " CONFIRMATION approval is required — click the same button again."}
+            </div>
+          )}
+
+          {isCompleted && (
+            <div className="mt-4 p-3 bg-[#0a1a0a] border border-[#1a3a1a] rounded-md text-[13px] text-[#22c55e] leading-relaxed">
+              ✅ The good morning has been approved and queued for batching.
+              Rejection is no longer accepted. Please do not call us. We will
+              call you.
             </div>
           )}
         </section>
