@@ -57,7 +57,6 @@ export default function Home() {
     },
   });
 
-  // Mark as connected once the WebSocket is open for the first time
   useEffect(() => {
     if (connectionStatus === "open") setHasConnected(true);
   }, [connectionStatus]);
@@ -84,6 +83,16 @@ export default function Home() {
       clearTimeout(fallbackTimer.current);
       fallbackTimer.current = null;
     }
+  }
+
+  function reset() {
+    clearFallback();
+    setStatus("Idle — awaiting application");
+    setLogs([]);
+    setApprovalStep(0);
+    runCounter.current += 1;
+    runStartedAt.current = 0;
+    addLog("🔄 Bureau reset. Ready for a new application.");
   }
 
   async function apply() {
@@ -158,6 +167,13 @@ export default function Home() {
     if (isCompleted) {
       addLog(
         "🚫 Rejection is no longer accepted. The good morning has already been approved. Please do not call us.",
+      );
+      return;
+    }
+
+    if (isRejected) {
+      addLog(
+        "🚫 Application already rejected. Please click 'Apply for Good Morning' to submit a new application.",
       );
       return;
     }
@@ -240,15 +256,16 @@ export default function Home() {
     displayStatus?.includes("Review Board");
 
   const isRunInProgress =
-    displayStatus?.includes("Gate 1/") ||
-    displayStatus?.includes("Gate 2/") ||
-    displayStatus?.includes("Gate 3/") ||
-    displayStatus?.includes("Gate 4a/") ||
-    displayStatus?.includes("Gate 4b/") ||
-    displayStatus?.includes("Gate 5/") ||
-    displayStatus?.includes("Gate 12/") ||
-    displayStatus?.includes("Submitted") ||
-    displayStatus?.includes("Submitting");
+    !isRejected &&
+    (displayStatus?.includes("Gate 1/") ||
+      displayStatus?.includes("Gate 2/") ||
+      displayStatus?.includes("Gate 3/") ||
+      displayStatus?.includes("Gate 4a/") ||
+      displayStatus?.includes("Gate 4b/") ||
+      displayStatus?.includes("Gate 5/") ||
+      displayStatus?.includes("Gate 12/") ||
+      displayStatus?.includes("Submitted") ||
+      displayStatus?.includes("Submitting"));
 
   const currentGateId = (() => {
     const match = displayStatus?.match(/Gate (\d+[ab]?)\//);
@@ -262,7 +279,7 @@ export default function Home() {
   const applyDisabled = busy || !isConnected || isRunInProgress;
   const approveDisabled =
     busy || actionBusy || !isWaitingForBoss || approvalStep >= 2 || isCompleted;
-  const rejectDisabled = busy || actionBusy || isCompleted;
+  const rejectDisabled = busy || actionBusy || isCompleted || isRejected;
 
   return (
     <main className="min-h-screen bg-[#0a0a0a] text-[#e5e5e5] font-mono relative overflow-hidden">
@@ -379,9 +396,9 @@ export default function Home() {
                 <span className="font-semibold">Application Rejected</span>
               </div>
               <p className="m-0">
-                Your application has been placed in the pending queue.
-                Estimated processing time: 3-5 business days. Please do not call
-                us. We will call you.
+                Your application has been placed in the pending queue. Estimated
+                processing time: 3-5 business days. Please do not call us. We
+                will call you.
               </p>
             </div>
           )}
@@ -410,9 +427,7 @@ export default function Home() {
               >
                 <span
                   className={
-                    isActive
-                      ? "text-[#eab308] font-medium"
-                      : "text-[#e5e5e5]"
+                    isActive ? "text-[#eab308] font-medium" : "text-[#e5e5e5]"
                   }
                 >
                   Gate {gate.id}: {gate.name}
@@ -466,6 +481,18 @@ export default function Home() {
           >
             {actionBusy ? "Sending..." : "Boss Reject"}
           </button>
+
+          <button
+            onClick={reset}
+            disabled={busy || actionBusy}
+            className={`w-full sm:w-auto px-4 sm:px-6 py-3 text-sm sm:text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
+              busy || actionBusy
+                ? "bg-[#333] text-[#888] cursor-not-allowed"
+                : "bg-[#444] text-[#e5e5e5] cursor-pointer hover:bg-[#555] active:scale-95"
+            }`}
+          >
+            Reset Bureau
+          </button>
         </section>
 
         {/* Activity log */}
@@ -496,7 +523,9 @@ export default function Home() {
             Built with Inngest v4 · 12 primitives · 1 gloriously overengineered
             good morning
           </span>
-          <span className="text-[#333]">Bureau Charter · Est. 2026</span>
+          <span className="text-[#333]">
+            `Bureau Charter · Est. ${new Date().getFullYear()}`
+          </span>
         </footer>
       </div>
     </main>
