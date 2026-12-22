@@ -15,7 +15,7 @@ export const goodMorningBureau = inngest.createFunction(
         timeout: "10m",
       },
     ],
-    concurrency: [{ key: "event.data.userId", limit: 1 }],
+    concurrency: [{ limit: 5 }, { key: "event.data.userId", limit: 1 }],
     throttle: { limit: 3, period: "1m", burst: 1, key: "event.data.userId" },
     debounce: { key: "event.data.userId", period: "10s", timeout: "30s" },
     priority: { run: "event.data.submittedHour < 8 ? 120 : 0" },

@@ -186,7 +186,7 @@ export default function Home() {
 
       if (res.ok) {
         if (data.runId) setCurrentRunId(data.runId);
-        setStatus("Submitted — entering approval pipeline");
+        setStatus("Submitted - entering approval pipeline");
         addLog("✅ Application received. Pipeline started.");
       } else {
         setStatus("Submission failed");
@@ -270,7 +270,7 @@ export default function Home() {
   }
 
   // ============================================================
-  // LOADING GATE — only on initial connection
+  // LOADING GATE - only on initial connection
   // ============================================================
   if (!hasConnected) {
     return (
@@ -469,7 +469,7 @@ export default function Home() {
                 Estimated wait: 5 minutes. The Boss is reviewing your
                 application.
                 {isWaitingForConfirmation &&
-                  " CONFIRMATION approval is required — click the same button again."}
+                  " CONFIRMATION approval is required - click the same button again."}
               </p>
             </div>
           )}
@@ -507,7 +507,7 @@ export default function Home() {
         <section className="border border-[#262626] rounded-lg p-4 sm:p-5 mb-4 sm:mb-6 bg-[#0f0f0f]">
           <div className="flex items-center justify-between mb-3 sm:mb-4 flex-wrap gap-2">
             <p className="text-[11px] sm:text-xs text-[#666] uppercase tracking-wider m-0">
-              Bureau Directory — the 12 Gates
+              Bureau Directory - the 12 Gates
             </p>
             {currentGateId && (
               <span className="text-[10px] text-[#eab308] border border-[#eab308]/30 rounded px-2 py-0.5">

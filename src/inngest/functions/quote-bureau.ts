@@ -3,6 +3,7 @@ import { inngest } from "../client";
 export const quoteBureau = inngest.createFunction(
   {
     id: "quote-bureau",
+    retries: 5,
     triggers: { event: "bureau/quote.requested" },
   },
   async ({ event, step }) => {
