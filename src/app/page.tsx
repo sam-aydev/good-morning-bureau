@@ -20,7 +20,8 @@ const GATES = [
 ];
 
 const FETCH_TIMEOUT_MS = 8000;
-const FALLBACK_DELAY_MS = 8000;
+const APPROVAL_COOLDOWN_MS = 3000;
+const RESET_COOLDOWN_MS = 4000;
 
 async function fetchWithTimeout(
   url: string,
@@ -36,6 +37,12 @@ async function fetchWithTimeout(
   }
 }
 
+function extractGateOrder(msg: string | undefined): number {
+  if (!msg) return 0;
+  const match = msg.match(/Gate (\d+)/);
+  return match ? parseInt(match[1], 10) : 0;
+}
+
 export default function Home() {
   const [status, setStatus] = useState("Idle - awaiting application");
   const [logs, setLogs] = useState<string[]>([]);
@@ -43,11 +50,14 @@ export default function Home() {
   const [actionBusy, setActionBusy] = useState(false);
   const [hasConnected, setHasConnected] = useState(false);
   const [currentRunId, setCurrentRunId] = useState<string | null>(null);
+  const [cooldownActive, setCooldownActive] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(false);
 
   const [approvalStep, setApprovalStep] = useState<0 | 1 | 2>(0);
   const runCounter = useRef(0);
   const runStartedAt = useRef<number>(0);
-  const fallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastGateOrder = useRef<number>(0);
+  const cooldownTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { messages, connectionStatus } = useRealtime({
     channel: bureauChannel,
@@ -67,10 +77,41 @@ export default function Home() {
     statusMessage && statusMessage.kind === "data"
       ? statusMessage.createdAt.getTime()
       : undefined;
-  const realtimeStatus =
+  const messageText =
     lastMessageAt && lastMessageAt >= runStartedAt.current
       ? statusMessage?.data?.message
       : undefined;
+
+  const messageOrder = extractGateOrder(messageText);
+
+  // Terminal messages (completion, rejection, cancellation) don't contain a
+  // gate number. Accept them unconditionally so the UI doesn't fall back to
+  // the stale "Submitted" status.
+  const isTerminalMessage =
+    messageText &&
+    (messageText.includes("All gates passed") ||
+      messageText.includes("queued for batching") ||
+      messageText.includes("Good morning approved") ||
+      messageText.includes("REJECTED") ||
+      messageText.includes("Rainy day") ||
+      messageText.includes("CANCELLED") ||
+      messageText.includes("Unresolved Matters") ||
+      messageText.includes("Rewrite Department") ||
+      messageText.includes("Review Board") ||
+      messageText.includes("timeout"));
+
+  const realtimeStatus =
+    messageText && (isTerminalMessage || messageOrder >= lastGateOrder.current)
+      ? messageText
+      : undefined;
+
+  useEffect(() => {
+    if (isTerminalMessage) {
+      lastGateOrder.current = 999;
+    } else if (messageOrder > lastGateOrder.current) {
+      lastGateOrder.current = messageOrder;
+    }
+  }, [messageOrder, isTerminalMessage]);
 
   function addLog(entry: string) {
     setLogs((prev) => [
@@ -79,17 +120,17 @@ export default function Home() {
     ]);
   }
 
-  function clearFallback() {
-    if (fallbackTimer.current) {
-      clearTimeout(fallbackTimer.current);
-      fallbackTimer.current = null;
+  function clearCooldown() {
+    if (cooldownTimer.current) {
+      clearTimeout(cooldownTimer.current);
+      cooldownTimer.current = null;
     }
+    setCooldownActive(false);
   }
 
   async function reset() {
     if (busy || actionBusy) return;
 
-    // Cancel the running Inngest function if we have a run ID
     let cancelled = false;
     if (currentRunId) {
       try {
@@ -105,13 +146,19 @@ export default function Home() {
       }
     }
 
-    clearFallback();
+    clearCooldown();
     setStatus("Idle - awaiting application");
     setLogs([]);
     setApprovalStep(0);
     setCurrentRunId(null);
     runCounter.current += 1;
     runStartedAt.current = Date.now();
+    lastGateOrder.current = 0;
+
+    // Wait for Inngest to free the concurrency slot and debounce window
+    setResetCooldown(true);
+    setTimeout(() => setResetCooldown(false), RESET_COOLDOWN_MS);
+
     addLog(
       cancelled
         ? "🔄 Bureau reset. Running workflow CANCELLED. Ready for a new application."
@@ -121,12 +168,13 @@ export default function Home() {
 
   async function apply() {
     if (busy) return;
-    clearFallback();
+    clearCooldown();
     setBusy(true);
     setApprovalStep(0);
     setCurrentRunId(null);
     runCounter.current += 1;
     runStartedAt.current = Date.now();
+    lastGateOrder.current = 0;
     setStatus("Submitting application...");
     addLog("📋 Application submitted to the Bureau");
 
@@ -140,16 +188,6 @@ export default function Home() {
         if (data.runId) setCurrentRunId(data.runId);
         setStatus("Submitted — entering approval pipeline");
         addLog("✅ Application received. Pipeline started.");
-
-        const runAtSchedule = runCounter.current;
-        fallbackTimer.current = setTimeout(() => {
-          if (runCounter.current !== runAtSchedule) return;
-          setStatus((prev) =>
-            prev.includes("Submitted") || prev.includes("Submitting")
-              ? "Gate 4a/12: Waiting for boss initial approval"
-              : prev,
-          );
-        }, FALLBACK_DELAY_MS);
       } else {
         setStatus("Submission failed");
         addLog("❌ Trigger endpoint returned an error");
@@ -177,6 +215,16 @@ export default function Home() {
         ? "👍 Boss pressed APPROVE (initial)"
         : "✅ Boss pressed CONFIRM (confirmation)",
     );
+
+    // After the first approval, wait 3s before allowing the confirmation click.
+    if (approvalStep === 0) {
+      setCooldownActive(true);
+      cooldownTimer.current = setTimeout(() => {
+        setCooldownActive(false);
+        cooldownTimer.current = null;
+      }, APPROVAL_COOLDOWN_MS);
+    }
+
     try {
       const res = await fetchWithTimeout("/api/approve", { method: "POST" });
       await res.text();
@@ -210,9 +258,6 @@ export default function Home() {
       const res = await fetchWithTimeout("/api/reject", { method: "POST" });
       await res.text();
 
-      // Cancellation happens outside the function handler, so no Realtime
-      // message is published by the platform. Ignore stale messages from this
-      // run and set a local CANCELLED status so the UI updates immediately.
       runStartedAt.current = Date.now();
       setStatus(
         "Gate 4/12: Application CANCELLED by Boss. The archive is not accessible. Please do not call us. We will call you.",
@@ -311,14 +356,33 @@ export default function Home() {
     ? "Boss Confirm"
     : "Boss Approve";
 
-  const applyDisabled = busy || !isConnected || isRunInProgress;
+  const applyDisabled =
+    busy || !isConnected || isRunInProgress || resetCooldown;
   const approveDisabled =
-    busy || actionBusy || !isWaitingForBoss || approvalStep >= 2 || isCompleted;
-  const rejectDisabled = busy || actionBusy || isCompleted || isRejected;
+    busy ||
+    actionBusy ||
+    !isWaitingForBoss ||
+    approvalStep >= 2 ||
+    isCompleted ||
+    cooldownActive;
+  const rejectDisabled =
+    busy || actionBusy || isCompleted || isRejected || !isWaitingForBoss;
+  const hasErrorState =
+    displayStatus?.includes("failed") ||
+    displayStatus?.includes("error") ||
+    displayStatus?.includes("timed out");
+
+  const resetDisabled =
+    busy ||
+    actionBusy ||
+    (!currentRunId &&
+      !isRunInProgress &&
+      !isCompleted &&
+      !isRejected &&
+      !hasErrorState);
 
   return (
     <main className="min-h-screen bg-[#0a0a0a] text-[#e5e5e5] font-mono relative overflow-hidden">
-      {/* Subtle grid background */}
       <div
         className="absolute inset-0 pointer-events-none opacity-[0.03]"
         style={{
@@ -490,7 +554,11 @@ export default function Home() {
                 : "bg-[#fafafa] text-[#0a0a0a] cursor-pointer hover:bg-white active:scale-95"
             }`}
           >
-            {busy ? "Submitting..." : "Apply for Good Morning"}
+            {busy
+              ? "Submitting..."
+              : resetCooldown
+                ? "Please wait..."
+                : "Apply for Good Morning"}
           </button>
 
           <button
@@ -502,7 +570,11 @@ export default function Home() {
                 : "bg-[#16a34a] text-[#fafafa] cursor-pointer hover:bg-[#15803d] active:scale-95"
             }`}
           >
-            {actionBusy ? "Sending..." : approveLabel}
+            {actionBusy
+              ? "Sending..."
+              : cooldownActive
+                ? "Please wait..."
+                : approveLabel}
           </button>
 
           <button
@@ -519,9 +591,9 @@ export default function Home() {
 
           <button
             onClick={reset}
-            disabled={busy || actionBusy}
+            disabled={resetDisabled}
             className={`w-full sm:w-auto px-4 sm:px-6 py-3 text-sm sm:text-[15px] font-semibold rounded-md border-none font-mono transition-all duration-200 ${
-              busy || actionBusy
+              resetDisabled
                 ? "bg-[#333] text-[#888] cursor-not-allowed"
                 : "bg-[#444] text-[#e5e5e5] cursor-pointer hover:bg-[#555] active:scale-95"
             }`}
