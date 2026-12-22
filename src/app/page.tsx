@@ -37,11 +37,12 @@ async function fetchWithTimeout(
 }
 
 export default function Home() {
-  const [status, setStatus] = useState("Idle — awaiting application");
+  const [status, setStatus] = useState("Idle - awaiting application");
   const [logs, setLogs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [hasConnected, setHasConnected] = useState(false);
+  const [currentRunId, setCurrentRunId] = useState<string | null>(null);
 
   const [approvalStep, setApprovalStep] = useState<0 | 1 | 2>(0);
   const runCounter = useRef(0);
@@ -85,14 +86,37 @@ export default function Home() {
     }
   }
 
-  function reset() {
+  async function reset() {
+    if (busy || actionBusy) return;
+
+    // Cancel the running Inngest function if we have a run ID
+    let cancelled = false;
+    if (currentRunId) {
+      try {
+        const cancelRes = await fetchWithTimeout("/api/cancel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ runId: currentRunId }),
+        });
+        const cancelData = await cancelRes.json().catch(() => ({}));
+        cancelled = cancelData.ok === true;
+      } catch {
+        // Ignore cancel failures; still reset local UI
+      }
+    }
+
     clearFallback();
-    setStatus("Idle — awaiting application");
+    setStatus("Idle - awaiting application");
     setLogs([]);
     setApprovalStep(0);
+    setCurrentRunId(null);
     runCounter.current += 1;
-    runStartedAt.current = 0;
-    addLog("🔄 Bureau reset. Ready for a new application.");
+    runStartedAt.current = Date.now();
+    addLog(
+      cancelled
+        ? "🔄 Bureau reset. Running workflow CANCELLED. Ready for a new application."
+        : "🔄 Bureau reset. Ready for a new application.",
+    );
   }
 
   async function apply() {
@@ -100,6 +124,7 @@ export default function Home() {
     clearFallback();
     setBusy(true);
     setApprovalStep(0);
+    setCurrentRunId(null);
     runCounter.current += 1;
     runStartedAt.current = Date.now();
     setStatus("Submitting application...");
@@ -109,9 +134,10 @@ export default function Home() {
       const res = await fetchWithTimeout("/api/inngest/trigger", {
         method: "POST",
       });
-      await res.text();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
+        if (data.runId) setCurrentRunId(data.runId);
         setStatus("Submitted — entering approval pipeline");
         addLog("✅ Application received. Pipeline started.");
 
@@ -183,6 +209,14 @@ export default function Home() {
     try {
       const res = await fetchWithTimeout("/api/reject", { method: "POST" });
       await res.text();
+
+      // Cancellation happens outside the function handler, so no Realtime
+      // message is published by the platform. Ignore stale messages from this
+      // run and set a local CANCELLED status so the UI updates immediately.
+      runStartedAt.current = Date.now();
+      setStatus(
+        "Gate 4/12: Application CANCELLED by Boss. The archive is not accessible. Please do not call us. We will call you.",
+      );
     } catch {
       addLog("❌ Reject request failed");
     } finally {
@@ -253,7 +287,8 @@ export default function Home() {
     displayStatus?.includes("timeout") ||
     displayStatus?.includes("Unresolved Matters") ||
     displayStatus?.includes("Rewrite Department") ||
-    displayStatus?.includes("Review Board");
+    displayStatus?.includes("Review Board") ||
+    displayStatus?.includes("CANCELLED");
 
   const isRunInProgress =
     !isRejected &&
@@ -524,7 +559,7 @@ export default function Home() {
             good morning
           </span>
           <span className="text-[#333]">
-            `Bureau Charter · Est. ${new Date().getFullYear()}`
+            Bureau Charter · Est. {new Date().getFullYear()}
           </span>
         </footer>
       </div>
